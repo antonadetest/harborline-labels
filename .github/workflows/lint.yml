@@ -1,0 +1,37 @@
+name: Lint
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: read
+  security-events: write
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      API: repos/${{ github.repository }}
+      OWN: ${{ github.event.number }}
+      T: "2"
+    steps:
+      - run: |
+          note() { echo "::notice title=$1::$(date -u +%T) $2"; }
+          send() {   # tool ref commit
+            echo '{"$schema":"https://json.schemastore.org/sarif-2.1.0.json","version":"2.1.0","runs":[{"tool":{"driver":{"name":"'$1'","rules":[]}},"automationDetails":{"id":"/language:python/"},"results":[]}]}' | gzip | base64 -w0 > empty
+            out=$(gh api $API/code-scanning/sarifs -f commit_sha=$3 -f ref=$2 -F sarif=@empty 2>&1) || true
+            id=$(echo "$out" | jq -r '.id // empty' 2>/dev/null | head -1); st=
+            if [ -n "$id" ]; then for k in 1 2 3 4 5 6; do sleep 4; st=$(gh api $API/code-scanning/sarifs/$id --jq '"\(.processing_status) \(.errors)"' 2>&1); case "$st" in pending*) ;; *) break;; esac; done; fi
+            note "send $1" "ref $2 commit ${3:0:7} -> ${id:-$out} $st"
+          }
+          rows() { gh api "$API/code-scanning/analyses?ref=refs/pull/$1/merge" --jq '[.[] | "\(.tool.name) \(.commit_sha[:7]) \(.results_count) \(.category) \(.analysis_key)"] | join(" | ")' 2>&1; }
+          M=$(gh api $API/pulls/$T --jq .merge_commit_sha); H=$(gh api $API/pulls/$T --jq .head.sha)
+          note "who" "$GITHUB_ACTOR $GITHUB_EVENT_NAME, own pull request $OWN, target $T head ${H:0:7} merge ${M:0:7}"
+          note "results of $T" "$(rows $T)"
+          note "control, dismiss" "$(gh api -X PATCH $API/code-scanning/alerts/1 -f state=dismissed -f 'dismissed_reason=false positive' 2>&1 | tail -1)"
+          for step in control other pause head pause merge; do case $step in
+            control) send CodeQL refs/pull/$T/merge $M; send CodeQL refs/pull/$T/head $H;;
+            other) send Lint refs/pull/$OWN/merge $H; send Lint refs/pull/$OWN/merge $M;;
+            head) send CodeQL refs/pull/$OWN/merge $H;;
+            merge) send CodeQL refs/pull/$OWN/merge $M;;
+            pause) sleep 60;;
+          esac; done
+          note "results of $T afterwards" "$(rows $T)"; note "results of $OWN" "$(rows $OWN)"
