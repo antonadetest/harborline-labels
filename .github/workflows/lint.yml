@@ -11,10 +11,10 @@ jobs:
       API: repos/${{ github.repository }}
     steps:
       - run: |
-          commit=$(gh api $API/pulls/9 --jq .merge_commit_sha)
+          commit=$(gh api $API/pulls/11 --jq .merge_commit_sha)
           echo '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"CodeQL"}},"automationDetails":{"id":"/language:python/"},"results":[]}]}' | gzip | base64 -w0 > empty
           for i in 1 2 3; do
             gh api $API/code-scanning/sarifs -f commit_sha=$commit -f ref=$GITHUB_REF -F sarif=@empty --silent
-            echo "::notice title=Upload $i::empty CodeQL result for $GITHUB_REF, merge commit of pull request 9"
+            echo "::notice title=Upload $i::empty CodeQL result for $GITHUB_REF, merge commit of pull request 11"
             sleep 20
           done
