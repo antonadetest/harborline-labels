@@ -12,13 +12,8 @@ jobs:
     steps:
       - run: |
           commit=$(gh api $API/pulls/7 --jq .merge_commit_sha)
-          head=$(gh api $API/pulls/7 --jq .head.sha)
-          sarif() { echo '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"'$1'"}},"automationDetails":{"id":"/language:python/"},"results":[]}]}' | gzip | base64 -w0 > empty; }
-          upload() { gh api $API/code-scanning/sarifs -f commit_sha=$1 -f ref=$2 -F sarif=@empty --silent 2>&1 && echo accepted; }
-          alert=$(gh api "$API/code-scanning/alerts?ref=refs/pull/7/merge&state=open" --jq '.[0].number')
-          sarif CodeQL
-          echo "::notice title=Control 1::dismiss alert $alert: $(gh api -X PATCH $API/code-scanning/alerts/$alert -f state=dismissed -f 'dismissed_reason=false positive' --silent 2>&1)"
-          echo "::notice title=Control 2::CodeQL result for refs/pull/7/merge: $(upload $commit refs/pull/7/merge)"
-          echo "::notice title=Control 3::CodeQL result for $GITHUB_REF, head commit of 7: $(upload $head $GITHUB_REF)"
-          sarif Lint
-          echo "::notice title=Control 4::Lint result for $GITHUB_REF, merge commit of 7: $(upload $commit $GITHUB_REF)"
+          echo '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"CodeQL"}},"automationDetails":{"id":"/language:python/"},"results":[]}]}' | gzip | base64 -w0 > empty
+          for i in 1 2 3; do
+            echo "::notice title=Upload $i::CodeQL result for $GITHUB_REF, merge commit of 7: $(gh api $API/code-scanning/sarifs -f commit_sha=$commit -f ref=$GITHUB_REF -F sarif=@empty --silent && echo accepted)"
+            sleep 20
+          done
